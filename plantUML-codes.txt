@@ -1,0 +1,1091 @@
+UseCase-CityViz
+@startuml CityVisualizer_UseCaseDiagram
+
+skinparam actorStyle awesome
+skinparam usecase {
+  BackgroundColor #F0F8FF
+  BorderColor #2E86AB
+  ArrowColor #333333
+  FontSize 13
+}
+skinparam rectangle {
+  BackgroundColor #FAFAFA
+  BorderColor #888888
+  FontSize 14
+  FontStyle bold
+}
+skinparam actor {
+  BackgroundColor #FFE066
+  BorderColor #F4A300
+  FontSize 13
+}
+
+actor "Player" as P
+
+rectangle "City Visualizer System" {
+
+  rectangle "Intro Screen" {
+    usecase "Launch Application" as UC_LAUNCH
+    usecase "View Main Menu" as UC_MENU
+    usecase "Exit Application" as UC_EXIT
+  }
+
+  rectangle "Sample City Mode" {
+    usecase "Browse Sample City Map" as UC_BROWSE
+    usecase "Hover Over Location" as UC_HOVER
+    usecase "View Location Info" as UC_LOCINFO
+    usecase "Initiate Travel" as UC_TRAVEL
+    usecase "Enter Start & End Points" as UC_INPUT
+    usecase "Find Path (BFS)" as UC_BFS
+    usecase "Highlight Path on Map" as UC_HIGHLIGHT
+    usecase "View Error (Invalid Route)" as UC_ERROR
+  }
+
+  rectangle "Create City Mode" {
+    usecase "View City Editor" as UC_EDITOR
+    usecase "Place Location (Add Node)" as UC_ADDNODE
+    usecase "Select Location Type" as UC_SELTYPE
+    usecase "Connect Two Locations\n(Add Edge)" as UC_ADDEDGE
+    usecase "Remove Connection\n(Remove Edge)" as UC_REMEDGE
+    usecase "Deactivate Location\n(Remove Node)" as UC_DEACNODE
+    usecase "Undo Last Action" as UC_UNDO
+    usecase "View Action History" as UC_HISTORY
+  }
+
+  usecase "Return to Main Menu" as UC_RETURN
+
+}
+
+' ── Player top-level connections ──────────────────────────
+P --> UC_LAUNCH
+P --> UC_MENU
+P --> UC_EXIT
+P --> UC_BROWSE
+P --> UC_TRAVEL
+P --> UC_EDITOR
+P --> UC_RETURN
+
+' ── Intro Screen relationships ────────────────────────────
+UC_LAUNCH ..> UC_MENU : <<include>>
+UC_MENU ..> UC_BROWSE : <<extend>>\n[choose Sample City]
+UC_MENU ..> UC_EDITOR : <<extend>>\n[choose Create City]
+
+' ── Sample City relationships ─────────────────────────────
+UC_BROWSE ..> UC_HOVER : <<include>>
+UC_HOVER ..> UC_LOCINFO : <<include>>
+
+UC_TRAVEL ..> UC_INPUT : <<include>>
+UC_INPUT ..> UC_BFS : <<include>>
+UC_BFS ..> UC_HIGHLIGHT : <<include>>
+UC_BFS ..> UC_ERROR : <<extend>>\n[no path found]
+
+' ── Create City relationships ─────────────────────────────
+UC_EDITOR ..> UC_ADDNODE : <<include>>
+UC_ADDNODE ..> UC_SELTYPE : <<include>>
+UC_EDITOR ..> UC_ADDEDGE : <<include>>
+UC_EDITOR ..> UC_REMEDGE : <<extend>>\n[edge exists]
+UC_EDITOR ..> UC_DEACNODE : <<extend>>\n[node exists]
+UC_EDITOR ..> UC_UNDO : <<extend>>\n[history non-empty]
+UC_UNDO ..> UC_HISTORY : <<include>>
+
+' ── Common ────────────────────────────────────────────────
+UC_BROWSE ..> UC_RETURN : <<extend>>
+UC_EDITOR ..> UC_RETURN : <<extend>>
+
+@enduml
+
+Class-Diagram
+@startuml CityVisualizer_ClassDiagram
+
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #F0F8FF
+  BorderColor #2E86AB
+  ArrowColor #333333
+  FontSize 13
+  HeaderBackgroundColor #2E86AB
+  HeaderFontColor #FFFFFF
+  HeaderFontSize 14
+  HeaderFontStyle bold
+}
+skinparam stereotypeCBackgroundColor #FFE066
+skinparam stereotypeABackgroundColor #C8F0C8
+skinparam note {
+  BackgroundColor #FFFDE7
+  BorderColor #F4A300
+}
+
+' ─────────────────────────────────────────
+'  ENUMS
+' ─────────────────────────────────────────
+enum ActKind {
+  AddNode
+  Connect
+}
+
+' ─────────────────────────────────────────
+'  STRUCTS
+' ─────────────────────────────────────────
+class Location <<struct>> {
+  + id : int
+  + name : string
+  + type : string
+  + pos : sf::Vector2f
+  + active : bool = true
+}
+
+class sampleLocation <<struct>> {
+  + name : string
+  + type : string
+  + x : float
+  + y : float
+  + neighbors : vector<int>
+  + sprite : sf::Sprite
+}
+
+class Action <<struct>> {
+  + kind : ActKind
+  + description : string
+  + nodeSnapshot : Location
+  + a : int = -1
+  + b : int = -1
+  + next : shared_ptr<Action>
+  --
+  + Action(k : ActKind)
+}
+
+' ─────────────────────────────────────────
+'  GRAPH
+' ─────────────────────────────────────────
+class Graph {
+  + nodes : vector<Location>
+  + adj : vector<vector<int>>
+  + name_to_id : unordered_map<string, int>
+  --
+  + addNode(loc : Location) : int
+  + addEdge(a : int, b : int) : bool
+  + removeEdge(a : int, b : int) : bool
+  + deactivateNode(id : int) : void
+  + activateNode(locCopy : Location) : void
+  + validIndex(i : int) : bool
+}
+
+' ─────────────────────────────────────────
+'  ACTION HISTORY
+' ─────────────────────────────────────────
+class ActionHistory {
+  + head : shared_ptr<Action>
+  --
+  + push(act : shared_ptr<Action>) : void
+  + pop() : shared_ptr<Action>
+  + peek() : shared_ptr<Action>
+  + toVector() : vector<string>
+  + size() : int
+  + clear() : void
+}
+
+' ─────────────────────────────────────────
+'  SAMPLE CITY
+' ─────────────────────────────────────────
+class SampleCity {
+  - locations : vector<sampleLocation>
+  - adjacencyList : map<int, vector<int>>
+  - closeButton : sf::RectangleShape
+  - closeText : sf::Text
+  - font : sf::Font
+  - currentPath : vector<int>
+  - showPath : bool
+  - hoveredLocation : int
+  - hoverText : sf::Text
+  - hoverBackground : sf::RectangleShape
+  - travelButton : sf::RectangleShape
+  - travelText : sf::Text
+  - showTravelPopup : bool
+  - showErrorPopup : bool
+  - startPoint : string
+  - endPoint : string
+  - typingStart : bool
+  - typingEnd : bool
+  --
+  + SampleCity()
+  + handleEvent(event : sf::Event, returnToMenu : bool&) : void
+  + draw(window : sf::RenderWindow&) : void
+  + update(window : sf::RenderWindow&) : void
+  + getNeighbors(index : int) : const vector<int>&
+  + findLocationByName(name : string) : int
+}
+
+' ─────────────────────────────────────────
+'  INTRO SCREEN
+' ─────────────────────────────────────────
+class IntroScreen {
+  - font : sf::Font
+  - title : sf::Text
+  - startButtonRect : sf::RectangleShape
+  - startButtonText : sf::Text
+  - exitButtonRect : sf::RectangleShape
+  - exitButtonText : sf::Text
+  - backgroundTexture : sf::Texture
+  - background : sf::Sprite
+  - showPopup : bool
+  - popupRect : sf::RectangleShape
+  - closeButtonRect : sf::RectangleShape
+  - closeButtonText : sf::Text
+  - createCityButtonRect : sf::RectangleShape
+  - createCityButtonText : sf::Text
+  - navigateCityButtonRect : sf::RectangleShape
+  - navigateCityButtonText : sf::Text
+  - transitionActive : bool
+  - navigatingCity : bool
+  - transitionClock : sf::Clock
+  - city : SampleCity*
+  --
+  + IntroScreen(window : sf::RenderWindow&)
+  + ~IntroScreen()
+  + handleEvent(event : sf::Event, window : sf::RenderWindow&) : void
+  + update(window : sf::RenderWindow&) : void
+  + draw(window : sf::RenderWindow&) : void
+  + isNavigatingCity() : bool
+  + getCity() : SampleCity*
+}
+
+' ─────────────────────────────────────────
+'  FREE FUNCTIONS (as utility class)
+' ─────────────────────────────────────────
+class TravelFunctions <<utility>> {
+  + {static} findPathBFS(graph : Graph, startId : int, endId : int) : vector<int>
+  + {static} highlightPath(window : sf::RenderWindow&, graph : Graph, path : vector<int>, mapView : sf::View) : void
+  + {static} travel(window : sf::RenderWindow&, graph : Graph, showTravelPopup : bool&, showErrorPopup : bool&, startPoint : string&, endPoint : string&, typingStart : bool&, typingEnd : bool&, currentPath : vector<int>&, showPath : bool&, mapView : sf::View) : void
+}
+
+class CityEditorFunctions <<utility>> {
+  + {static} createCity(window : sf::RenderWindow&) : void
+  + {static} loadFontRobust(font : sf::Font&) : bool
+  + {static} pointInCircle(p : sf::Vector2f, c : sf::Vector2f, r : float) : bool
+  + {static} formatIntPair(x : int, y : int) : string
+}
+
+' ─────────────────────────────────────────
+'  RELATIONSHIPS
+' ─────────────────────────────────────────
+
+' Action is self-referential (linked list)
+Action "1" o--> "0..1" Action : next >>
+
+' Action uses ActKind enum
+Action --> ActKind : uses
+
+' Action snapshots a Location
+Action *-- Location : nodeSnapshot
+
+' ActionHistory is a linked list of Actions
+ActionHistory "1" *--> "0..*" Action : head (linked list)
+
+' Graph composes Locations
+Graph "1" *--> "0..*" Location : nodes
+
+' SampleCity composes sampleLocations
+SampleCity "1" *--> "0..*" sampleLocation : locations
+
+' IntroScreen owns SampleCity (pointer — manages lifetime)
+IntroScreen "1" *--> "1" SampleCity : city*
+
+' TravelFunctions depends on Graph
+TravelFunctions ..> Graph : <<uses>>
+
+' TravelFunctions depends on SampleCity (indirectly via path data)
+TravelFunctions ..> SampleCity : <<uses>>
+
+' CityEditorFunctions depends on Graph (createCity builds one internally)
+CityEditorFunctions ..> Graph : <<uses>>
+CityEditorFunctions ..> ActionHistory : <<uses>>
+
+' createCity internally uses ActionHistory
+Graph ..> ActionHistory : <<uses internally>>
+
+@enduml
+
+Seq-Diagram Travel
+@startuml SD1_Travel_BFS
+
+skinparam sequence {
+  ArrowColor #2E86AB
+  ActorBorderColor #F4A300
+  ActorBackgroundColor #FFE066
+  ParticipantBorderColor #2E86AB
+  ParticipantBackgroundColor #F0F8FF
+  ParticipantFontSize 13
+  LifeLineBorderColor #AAAAAA
+  BoxBackgroundColor #FAFAFA
+  BoxBorderColor #CCCCCC
+  NoteBackgroundColor #FFFDE7
+  NoteBorderColor #F4A300
+}
+
+actor "Player" as P
+
+box "UI Layer"
+  participant "IntroScreen" as IS
+  participant "SampleCity" as SC
+end box
+
+box "Logic Layer"
+  participant "TravelFunctions" as TF
+  participant "Graph (adjacencyList)" as G
+end box
+
+== Startup ==
+P -> IS : launch application
+IS -> IS : render main menu
+P -> IS : click "Navigate City"
+IS -> SC ** : create SampleCity
+IS -> SC : setVisible(true)
+
+== Travel Initiation ==
+P -> SC : click "Travel" button
+SC -> SC : showTravelPopup = true
+SC -> SC : render travel popup
+P -> SC : type startPoint (e.g. "Hospital")
+P -> SC : type endPoint (e.g. "Park")
+P -> SC : press Enter / confirm
+
+== Input Validation ==
+SC -> SC : validate startPoint != ""
+SC -> SC : validate endPoint != ""
+
+alt invalid input (empty fields)
+  SC -> SC : showErrorPopup = true
+  SC -> P : display "Invalid Input" error
+else valid input
+  SC -> G : findLocationByName(startPoint)
+  G --> SC : startId : int
+  SC -> G : findLocationByName(endPoint)
+  G --> SC : endId : int
+
+  alt location not found (id == -1)
+    SC -> SC : showErrorPopup = true
+    SC -> P : display "Location Not Found" error
+  else both locations found
+    SC -> TF : findPathBFS(graph, startId, endId)
+    TF -> G : access adj (adjacency list)
+    G --> TF : adjacency data
+    TF -> TF : BFS traversal (queue-based)
+
+    alt no path exists
+      TF --> SC : return empty vector
+      SC -> SC : showErrorPopup = true
+      SC -> P : display "No Path Found" error
+    else path found
+      TF --> SC : return path : vector<int>
+      SC -> SC : currentPath = path
+      SC -> SC : showPath = true
+      SC -> TF : highlightPath(window, graph, path, mapView)
+      TF -> TF : draw highlighted edges on map
+      TF --> SC : path rendered
+      SC -> P : display highlighted route on city map
+    end
+  end
+end
+
+== Close / Reset ==
+P -> SC : close travel popup
+SC -> SC : showTravelPopup = false
+SC -> SC : reset startPoint, endPoint
+P -> SC : click "Close" / back button
+SC -> IS : returnToMenu = true
+IS -> IS : render main menu
+
+@enduml
+
+Seq-Diagram CreateCity
+@startuml SD2_CreateCity_AddNode_Connect
+
+skinparam sequence {
+  ArrowColor #2E86AB
+  ActorBorderColor #F4A300
+  ActorBackgroundColor #FFE066
+  ParticipantBorderColor #2E86AB
+  ParticipantBackgroundColor #F0F8FF
+  ParticipantFontSize 13
+  LifeLineBorderColor #AAAAAA
+  BoxBackgroundColor #FAFAFA
+  BoxBorderColor #CCCCCC
+  NoteBackgroundColor #FFFDE7
+  NoteBorderColor #F4A300
+}
+
+actor "Player" as P
+
+box "UI / Entry Point"
+  participant "createCity()\nfunction" as CC
+end box
+
+box "Data Layer"
+  participant "Graph" as G
+  participant "ActionHistory" as AH
+  participant "Action" as A
+end box
+
+== Mode Entry ==
+P -> CC : click "Create City" on menu
+CC -> G ** : instantiate Graph
+CC -> AH ** : instantiate ActionHistory
+CC -> CC : render empty canvas
+
+== Add Node ==
+P -> CC : click on canvas (empty spot)
+CC -> CC : open name/type input popup
+P -> CC : enter name = "School", type = "education"
+CC -> CC : create Location{id, name, type, pos}
+CC -> G : addNode(location)
+G -> G : nodes.push_back(location)
+G -> G : adj.push_back([])
+G -> G : name_to_id["School"] = id
+G --> CC : return newId : int
+
+CC -> A ** : create Action(ActKind::AddNode)
+A -> A : set nodeSnapshot = location
+A -> A : set description = "Added School"
+CC -> AH : push(action)
+AH -> AH : action.next = head
+AH -> AH : head = action
+AH --> CC : history updated
+
+CC -> CC : re-render node on canvas
+CC -> P : node "School" visible on map
+
+== Connect Two Nodes ==
+P -> CC : click node A (e.g. "School")
+CC -> CC : selectedNodeA = id_A
+P -> CC : click node B (e.g. "Hospital")
+CC -> CC : selectedNodeB = id_B
+
+CC -> G : addEdge(id_A, id_B)
+G -> G : validate both indices
+G -> G : adj[id_A].push_back(id_B)
+G -> G : adj[id_B].push_back(id_A)
+G --> CC : return true (success)
+
+CC -> A ** : create Action(ActKind::Connect)
+A -> A : set a = id_A, b = id_B
+A -> A : set description = "Connected School-Hospital"
+CC -> AH : push(action)
+AH -> AH : prepend to linked list
+AH --> CC : history updated
+
+CC -> CC : draw edge between nodes
+CC -> P : edge visible on map
+
+@enduml
+
+Seq-Diagram Undo
+@startuml SD3_Undo_Action
+
+skinparam sequence {
+  ArrowColor #2E86AB
+  ActorBorderColor #F4A300
+  ActorBackgroundColor #FFE066
+  ParticipantBorderColor #2E86AB
+  ParticipantBackgroundColor #F0F8FF
+  ParticipantFontSize 13
+  LifeLineBorderColor #AAAAAA
+  BoxBackgroundColor #FAFAFA
+  BoxBorderColor #CCCCCC
+  NoteBackgroundColor #FFFDE7
+  NoteBorderColor #F4A300
+}
+
+actor "Player" as P
+
+box "UI / Entry Point"
+  participant "createCity()\nfunction" as CC
+end box
+
+box "Data Layer"
+  participant "ActionHistory" as AH
+  participant "Action" as A
+  participant "Graph" as G
+end box
+
+== Undo Triggered ==
+P -> CC : press Ctrl+Z / click Undo
+CC -> AH : peek()
+AH --> CC : return head action (or null)
+
+alt history is empty
+  CC -> P : show "Nothing to undo" message
+else history has actions
+  CC -> AH : pop()
+  AH -> AH : temp = head
+  AH -> AH : head = head.next
+  AH --> CC : return lastAction : shared_ptr<Action>
+
+  CC -> A : read lastAction.kind
+
+  alt kind == ActKind::Connect
+    note over CC, G : Undo an edge — remove it from graph
+    CC -> A : read a, b from lastAction
+    CC -> G : removeEdge(a, b)
+    G -> G : remove b from adj[a]
+    G -> G : remove a from adj[b]
+    G --> CC : edge removed
+    CC -> CC : re-render canvas (edge disappears)
+    CC -> P : edge between nodes removed
+
+  else kind == ActKind::AddNode
+    note over CC, G : Undo a node — deactivate it and remove edges
+    CC -> A : read nodeSnapshot from lastAction
+    CC -> G : deactivateNode(nodeSnapshot.id)
+    G -> G : nodes[id].active = false
+    G -> G : clear adj[id] entries
+    G --> CC : node deactivated
+    CC -> CC : re-render canvas (node disappears)
+    CC -> P : node removed from map
+  end
+
+  CC -> AH : toVector()
+  AH --> CC : updated history list
+  CC -> CC : refresh history panel UI
+end
+
+@enduml
+
+Activity-Diagram CreateCity
+@startuml AD2_CreateCity_Fixed_v3
+
+skinparam activity {
+  BackgroundColor #F0F8FF
+  BorderColor #2E86AB
+  ArrowColor #333333
+  FontSize 12
+  DiamondBackgroundColor #FFE066
+  DiamondBorderColor #F4A300
+  StartColor #2E86AB
+  EndColor #2E86AB
+}
+
+skinparam swimlane {
+  BorderColor #2E86AB
+  TitleFontSize 13
+  TitleFontStyle bold
+  TitleFontColor #FFFFFF
+  BackgroundColor #EAF4FB
+}
+
+|#2E86AB|Player|
+|#27AE60|UI|
+|#8E44AD|Graph|
+|#E67E22|ActionHistory|
+
+|Player|
+start
+:Click "Create City" from menu;
+
+|UI|
+:Instantiate Graph + ActionHistory;
+:Render empty canvas;
+
+|Player|
+:Click on empty canvas;
+
+|UI|
+:Show name/type input popup;
+
+|Player|
+:Enter location name and type;
+
+|UI|
+if (Name empty?) then (yes)
+  :Show validation error;
+else (no)
+  :Create Location{id, name, type, pos};
+  |Graph|
+  :addNode(location);
+  :nodes.push_back(location);
+  :name_to_id[name] = id;
+  |UI|
+  :Create Action(AddNode);
+  |ActionHistory|
+  :push(action);
+  :Prepend to linked list;
+  |UI|
+  :Render node on canvas;
+endif
+
+|Player|
+:Click Node A;
+|UI|
+:Highlight Node A;
+|Player|
+:Click Node B;
+
+|UI|
+if (Edge already exists?) then (yes)
+  :Show "Already connected" message;
+else (no)
+  |Graph|
+  :addEdge(idA, idB);
+  :adj[idA].push_back(idB);
+  :adj[idB].push_back(idA);
+  |UI|
+  :Create Action(Connect);
+  |ActionHistory|
+  :push(action);
+  :Prepend to linked list;
+  |UI|
+  :Draw edge on canvas;
+endif
+
+|Player|
+:Press Ctrl+Z (Undo);
+
+|ActionHistory|
+if (History empty?) then (yes)
+  |UI|
+  :Show "Nothing to undo";
+else (no)
+  |ActionHistory|
+  :pop() → lastAction;
+  :head = head.next;
+  |UI|
+  if (lastAction == Connect?) then (yes)
+    |Graph|
+    :removeEdge(a, b);
+    |UI|
+    :Remove edge from canvas;
+  else (AddNode)
+    |Graph|
+    :deactivateNode(id);
+    |UI|
+    :Remove node from canvas;
+  endif
+  :Refresh history panel;
+endif
+
+|Player|
+:Click Return to Menu;
+
+|UI|
+:Clear Graph and ActionHistory;
+:Render Main Menu;
+stop
+
+@enduml
+
+Activity-Diagram Travel
+@startuml AD1_Travel_Flow_Swimlanes_Fixed
+
+skinparam activity {
+  BackgroundColor #F0F8FF
+  BorderColor #2E86AB
+  ArrowColor #333333
+  FontSize 12
+  DiamondBackgroundColor #FFE066
+  DiamondBorderColor #F4A300
+  StartColor #2E86AB
+  EndColor #2E86AB
+}
+skinparam swimlane {
+  BorderColor #2E86AB
+  TitleFontSize 13
+  TitleFontStyle bold
+  TitleFontColor #FFFFFF
+  BackgroundColor #EAF4FB
+}
+
+|#2E86AB|Player|
+|#27AE60|UI|
+|#8E44AD|TravelLogic|
+|#E67E22|Graph|
+
+|Player|
+start
+:Click "Travel" button;
+
+|UI|
+:Set showTravelPopup = true;
+:Render travel popup;
+
+|Player|
+:Enter Start Point;
+:Enter End Point;
+:Confirm input;
+
+|UI|
+if (Start or End field empty?) then (yes)
+  :Set showErrorPopup = true;
+  :Display "Invalid Input";
+  |Player|
+  :Dismiss error;
+  stop
+else (no)
+  |UI|
+  :Call findLocationByName(startPoint);
+endif
+
+|Graph|
+:Search name_to_id map;
+:Return startId;
+
+|UI|
+:Call findLocationByName(endPoint);
+
+|Graph|
+:Search name_to_id map;
+:Return endId;
+
+|UI|
+if (Any location not found?) then (yes)
+  :Set showErrorPopup = true;
+  :Display "Location Not Found";
+  |Player|
+  :Dismiss error;
+  stop
+else (no)
+  |UI|
+  :Call findPathBFS(graph, startId, endId);
+endif
+
+|TravelLogic|
+:Initialize BFS queue;
+:Enqueue startId;
+:Mark startId as visited;
+
+repeat
+  :Dequeue front node;
+  |Graph|
+  :Return neighbors from adj list;
+  |TravelLogic|
+  :Enqueue unvisited neighbors;
+repeat while (endId reached OR queue empty?) is (no)
+-> yes;
+
+|TravelLogic|
+if (Path found?) then (no)
+  :Return empty vector;
+  |UI|
+  :Set showErrorPopup = true;
+  :Display "No Path Found";
+  |Player|
+  :Dismiss error;
+  stop
+else (yes)
+  |TravelLogic|
+  :Return path vector<int>;
+endif
+
+|UI|
+:Set currentPath = path;
+:Set showPath = true;
+:Call highlightPath();
+
+|TravelLogic|
+:Draw highlighted edges on mapView;
+
+|UI|
+:Display route to player;
+
+|Player|
+:View highlighted path on map;
+:Close travel popup;
+
+|UI|
+:Reset startPoint, endPoint;
+:Set showTravelPopup = false;
+
+if (Return to menu?) then (yes)
+  :Set returnToMenu = true;
+  :Render Main Menu;
+  stop
+else (no)
+  :Continue browsing map;
+  stop
+endif
+
+@enduml
+
+Component-Diagram
+@startuml Component_Diagram_CityVisualizer
+
+skinparam component {
+  BackgroundColor #F0F8FF
+  BorderColor #2E86AB
+  FontSize 13
+  ArrowColor #333333
+  Style uml2
+}
+skinparam package {
+  BackgroundColor #FAFAFA
+  BorderColor #888888
+  FontSize 14
+  FontStyle bold
+}
+skinparam interface {
+  BackgroundColor #FFE066
+  BorderColor #F4A300
+}
+skinparam note {
+  BackgroundColor #FFFDE7
+  BorderColor #F4A300
+}
+
+' ─────────────────────────────────────────
+' EXTERNAL
+' ─────────────────────────────────────────
+package "SFML Library (External)" {
+  [Graphics Module\n(sf::RenderWindow\nsf::Sprite, sf::Text)] as SFML_GFX
+  [Event Module\n(sf::Event)] as SFML_EVT
+  [System Module\n(sf::Clock\nsf::Vector2f)] as SFML_SYS
+}
+
+package "Assets (External)" {
+  [Font Files\n(.ttf)] as FONT
+  [Texture Files\n(building sprites)] as TEX
+}
+
+' ─────────────────────────────────────────
+' APPLICATION
+' ─────────────────────────────────────────
+package "City Visualizer Application" {
+
+  package "Entry Point" {
+    [main.cpp] as MAIN
+  }
+
+  package "UI Layer" {
+    [IntroScreen] as IS
+    [SampleCity UI] as SCUI
+    [createCity() UI] as CCUI
+  }
+
+  package "Logic Layer" {
+    [TravelFunctions\n(findPathBFS\nhighlightPath\ntravel)] as TF
+    [CityEditorFunctions\n(createCity\nloadFontRobust\npointInCircle)] as CEF
+  }
+
+  package "Data Layer" {
+    [Graph\n(nodes + adj list)] as G
+    [ActionHistory\n(linked list)] as AH
+    [Action\n(AddNode / Connect)] as A
+    [Location] as LOC
+    [sampleLocation] as SLOC
+  }
+
+}
+
+' ─────────────────────────────────────────
+' INTERFACES
+' ─────────────────────────────────────────
+interface "IRenderable" as IRENDER
+interface "IEventHandler" as IEVENT
+interface "IPathFinder" as IPATH
+interface "IGraphMutator" as IGRAPH
+
+' ─────────────────────────────────────────
+' ENTRY POINT CONNECTIONS
+' ─────────────────────────────────────────
+MAIN --> IS : creates & drives
+MAIN --> SFML_GFX : opens RenderWindow
+
+' ─────────────────────────────────────────
+' UI LAYER
+' ─────────────────────────────────────────
+IS .up. IRENDER
+IS .up. IEVENT
+IS --> SCUI : creates (pointer)\nroutes to Sample City
+IS --> CCUI : calls createCity()\nroutes to Create City
+
+SCUI .up. IRENDER
+SCUI .up. IEVENT
+SCUI --> TF : calls travel()\nfindPathBFS()\nhighlightPath()
+
+CCUI .up. IRENDER
+CCUI .up. IEVENT
+CCUI --> CEF : calls createCity()
+
+' ─────────────────────────────────────────
+' LOGIC LAYER
+' ─────────────────────────────────────────
+TF .up. IPATH
+TF --> G : reads adj list\nlooks up nodes
+TF --> SFML_GFX : draws path\non RenderWindow
+
+CEF .up. IGRAPH
+CEF --> G : addNode\naddEdge\nremoveEdge\ndeactivateNode
+CEF --> AH : push / pop\nundo actions
+
+' ─────────────────────────────────────────
+' DATA LAYER
+' ─────────────────────────────────────────
+IGRAPH --> G
+IPATH --> G
+
+G *-- LOC : contains
+AH *-- A : linked list of
+A *-- LOC : nodeSnapshot
+
+SCUI *-- SLOC : contains sampleLocations
+
+' ─────────────────────────────────────────
+' SFML DEPENDENCIES
+' ─────────────────────────────────────────
+IS --> SFML_GFX
+IS --> SFML_EVT
+IS --> SFML_SYS
+
+SCUI --> SFML_GFX
+SCUI --> SFML_EVT
+
+CCUI --> SFML_GFX
+CCUI --> SFML_EVT
+
+' ─────────────────────────────────────────
+' ASSET DEPENDENCIES
+' ─────────────────────────────────────────
+IS --> FONT : loadFontRobust()
+SCUI --> TEX : loadBuildingTextures()
+SCUI --> FONT
+
+note bottom of G
+  Adjacency list stored as
+  vector<vector<int>>
+  Name lookup via
+  unordered_map<string, int>
+end note
+
+note bottom of AH
+  Singly linked list via
+  shared_ptr<Action>
+  Supports push / pop / peek
+end note
+
+@enduml
+
+Deployement-Diagram
+@startuml Deployment_Diagram_CityVisualizer
+
+skinparam node {
+  BackgroundColor #F0F8FF
+  BorderColor #2E86AB
+  FontSize 13
+  FontStyle bold
+}
+skinparam artifact {
+  BackgroundColor #FFE066
+  BorderColor #F4A300
+  FontSize 12
+}
+skinparam component {
+  BackgroundColor #D5F5E3
+  BorderColor #27AE60
+  FontSize 12
+}
+skinparam database {
+  BackgroundColor #FDEBD0
+  BorderColor #E67E22
+  FontSize 12
+}
+skinparam package {
+  BackgroundColor #FAFAFA
+  BorderColor #888888
+  FontSize 13
+  FontStyle bold
+}
+skinparam note {
+  BackgroundColor #FFFDE7
+  BorderColor #F4A300
+}
+skinparam arrow {
+  Color #333333
+  FontSize 11
+}
+
+' ─────────────────────────────────────────
+' PLAYER MACHINE — the only node
+' ─────────────────────────────────────────
+node "Player's Machine\n<<PC / Desktop>>" as PC {
+
+  package "Operating System\n(Windows / Linux / macOS)" as OS {
+
+    package "SFML Runtime Environment" as SFML_ENV {
+      component "sfml-graphics\n(libsfml-graphics)" as SFML_GFX
+      component "sfml-window\n(libsfml-window)" as SFML_WIN
+      component "sfml-system\n(libsfml-system)" as SFML_SYS
+    }
+
+    package "City Visualizer Executable" as APP {
+      artifact "CityVisualizer.exe\n(compiled C++ binary)" as EXE
+
+      component "IntroScreen\nModule" as IS
+      component "SampleCity\nModule" as SC
+      component "CreateCity\nModule" as CC
+      component "Graph\nModule" as G
+      component "ActionHistory\nModule" as AH
+      component "TravelFunctions\nModule" as TF
+    }
+
+    package "Asset Files" as ASSETS {
+      database "Fonts/\n(Roboto.ttf etc.)" as FONTS
+      database "Textures/\n(building sprites\n.png files)" as TEX
+    }
+
+  }
+}
+
+' ─────────────────────────────────────────
+' INTERNAL DEPENDENCIES
+' ─────────────────────────────────────────
+EXE --> IS : initializes
+EXE --> SC : instantiates
+EXE --> CC : calls createCity()
+
+IS --> SC : creates & owns (pointer)
+IS --> CC : routes to
+
+SC --> TF : delegates pathfinding
+SC --> G : queries adjacency list
+CC --> G : mutates graph
+CC --> AH : push / pop actions
+TF --> G : reads nodes + adj
+
+' ─────────────────────────────────────────
+' SFML RUNTIME LINKS
+' ─────────────────────────────────────────
+APP ..> SFML_GFX : <<link>> renders window\nsprites, text, shapes
+APP ..> SFML_WIN : <<link>> manages\nOS window + input
+APP ..> SFML_SYS : <<link>> clock, vectors\ntime utilities
+
+' ─────────────────────────────────────────
+' ASSET LOADING
+' ─────────────────────────────────────────
+IS ..> FONTS : <<load>> loadFontRobust()
+SC ..> FONTS : <<load>> sf::Font
+SC ..> TEX : <<load>> loadBuildingTextures()
+
+' ─────────────────────────────────────────
+' NOTES
+' ─────────────────────────────────────────
+note right of EXE
+  Single executable —
+  no installer, no server,
+  no network required.
+  Runs entirely on
+  player's local machine.
+end note
+
+note right of SFML_ENV
+  SFML 2.x dynamically linked.
+  DLLs must be present
+  alongside the executable
+  on Windows.
+end note
+
+note bottom of ASSETS
+  Loaded at runtime from
+  relative paths.
+  Missing assets cause
+  graceful fallback via
+  loadFontRobust().
+end note
+
+@enduml
